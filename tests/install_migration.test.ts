@@ -32,6 +32,8 @@ test("omp install removes the legacy post notification hook", async () => {
     expect(result.exitCode).toBe(0);
     expect(await exists(legacyHook)).toBe(false);
     expect(await exists(installedHook)).toBe(true);
+    const installedSource = await Bun.file(installedHook).text();
+    expect(installedSource).toContain('new DefaultExtension("omp")');
   } finally {
     await rm(home, { recursive: true, force: true });
   }
