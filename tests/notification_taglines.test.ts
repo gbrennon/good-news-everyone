@@ -32,6 +32,11 @@ const expectedTaglines: Record<NotificationEvent, readonly NotificationTagline[]
     { title: "Good news, Leela!", body: "I landed the contract to empty the spittoons." },
     { title: "Good news, everyone!", body: "The customer paid in advance." },
     { title: "Good news, everyone!", body: "The invention is ready for a completely safe test." },
+    { title: "Good news, everyone!", body: "Your stem cells are cancer-free!" },
+    { title: "Good news, everyone!", body: "The battery is charged and the lawyer is paid." },
+    { title: "Good news, everyone!", body: "We're going to the dump!" },
+    { title: "Good news, everyone!", body: "The bridge is out!" },
+    { title: "Good news, everyone!", body: "There's no such thing as ghosts." },
   ],
   error: [
     { title: "Good news, everyone!", body: "There's a report on TV with some very bad news!" },
@@ -57,7 +62,14 @@ const notificationEvents: readonly NotificationEvent[] = [
   "error",
 ];
 
-const randomSelections = [[0, 0], [0.5, 4], [0.99, 7]] as const;
+const randomValues = [0, 0.5, 0.99] as const;
+
+function expectedIndex(event: NotificationEvent, randomValue: number): number {
+  return Math.min(
+    Math.floor(randomValue * expectedTaglines[event].length),
+    expectedTaglines[event].length - 1,
+  );
+}
 
 class TaglineSelectionFixture {
   public select(event: NotificationEvent, randomValue: number): NotificationTagline {
@@ -92,8 +104,9 @@ function expectTaglineInEventCatalog(
 
 test("selects each notification tagline by random index", () => {
   for (const event of notificationEvents) {
-    for (const [randomValue, index] of randomSelections) {
+    for (const randomValue of randomValues) {
       const tagline = taglineSelectionFixture.select(event, randomValue);
+      const index = expectedIndex(event, randomValue);
 
       expect(tagline).toEqual(expectedTaglines[event][index]);
     }
@@ -103,7 +116,9 @@ test("selects each notification tagline by random index", () => {
 test("clamps random values outside the selector range", () => {
   for (const event of notificationEvents) {
     expect(taglineSelectionFixture.select(event, -1)).toEqual(expectedTaglines[event][0]);
-    expect(taglineSelectionFixture.select(event, 2)).toEqual(expectedTaglines[event][7]);
+    expect(taglineSelectionFixture.select(event, 2)).toEqual(
+      expectedTaglines[event][expectedTaglines[event].length - 1],
+    );
     expect(taglineSelectionFixture.select(event, Number.NaN)).toEqual(
       expectedTaglines[event][0],
     );
@@ -115,7 +130,7 @@ test("clamps random values outside the selector range", () => {
 
 test("keeps tagline catalogs isolated by notification event", () => {
   for (const event of notificationEvents) {
-    for (const [randomValue] of randomSelections) {
+    for (const randomValue of randomValues) {
       expectTaglineInEventCatalog(event, randomValue);
     }
   }
