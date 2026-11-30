@@ -12,6 +12,11 @@ import {
 } from "../notification_taglines";
 import type { ReminderCoordinator } from "../reminder_coordinator";
 import type { NotificationTemplate } from "./notification_template";
+import type {
+  NotificationCompleteKind,
+  NotificationMode,
+} from "../notification_settings";
+
 
 /**
  * Dispatch desktop lifecycle notifications for the Pi coding agent.
@@ -37,19 +42,56 @@ export class NotificationHookService {
   private readonly outcomesByWorkspace: Record<string, AgentOutcome>;
   private readonly agentEndNotificationByWorkspace: Record<string, boolean>;
   private readonly questionNotificationByWorkspace: Record<string, boolean>;
+  private mode: NotificationMode;
+  private completeKind: NotificationCompleteKind;
+  private agentKind: "main" | "sub" | undefined;
+  private pendingOutcomes: Record<string, AgentOutcome>;
+
 
   public constructor(
     agentName: string,
     reminders: ReminderCoordinator | undefined,
     taglineSelector: NotificationTaglineSelector,
+    mode: NotificationMode = "per-subagent",
+    completeKind: NotificationCompleteKind = "complete",
+    agentKind: "main" | "sub" | undefined = undefined,
   ) {
     this.agentName = agentName;
     this.reminders = reminders;
     this.taglineSelector = taglineSelector;
+    this.mode = mode;
+    this.completeKind = completeKind;
+    this.agentKind = agentKind;
     this.outcomesByWorkspace = {};
     this.agentEndNotificationByWorkspace = {};
     this.questionNotificationByWorkspace = {};
+    this.pendingOutcomes = {};
   }
+  /**
+   * Set the host-reported agent identity kind (main/sub). OMP provides this;
+   * Pi leaves it undefined and degrades gracefully.
+   */
+  public setAgentKind(kind: "main" | "sub" | undefined): void {
+    this.agentKind = kind;
+  }
+  /**
+   * Reconfigure notification mode and plan-complete kind at runtime so that
+   * /good-news commands take effect in the running extension without a
+   * restart.
+   */
+  public configure(options?: {
+    mode?: NotificationMode;
+    completeKind?: NotificationCompleteKind;
+  }): void {
+    if (options?.mode !== undefined) {
+      this.mode = options.mode;
+    }
+    if (options?.completeKind !== undefined) {
+      this.completeKind = options.completeKind;
+    }
+  }
+
+
 
   /**
    * Notify the user when Pi starts waiting for interactive input.
@@ -73,6 +115,7 @@ export class NotificationHookService {
     this.outcomesByWorkspace[ctx.cwd] = "completed";
     this.agentEndNotificationByWorkspace[ctx.cwd] = false;
     this.questionNotificationByWorkspace[ctx.cwd] = false;
+    delete this.pendingOutcomes[ctx.cwd];
   }
 
   /**
@@ -80,6 +123,7 @@ export class NotificationHookService {
    */
   public handleSessionShutdown(): void {
     this.reminders?.cancelAll();
+    this.pendingOutcomes = {};
   }
 
   /**
@@ -90,6 +134,29 @@ export class NotificationHookService {
     event: SettleEvent,
     ctx: HookEventContext,
   ): Promise<void> {
+    if (this.mode === "all-complete") {
+      if (this.agentKind === "main") {
+        this.pendingOutcomes[ctx.cwd] = this.resolveOutcome(event, ctx);
+        await this.flushSubagentNotification(api, ctx);
+        return;
+      }
+      if (this.agentKind === "sub") {
+        this.pendingOutcomes[ctx.cwd] = this.resolveOutcome(event, ctx);
+        return;
+      }
+      // Pi: no sub-agent signal; degrade to per-session completion.
+      await this.notifySettlement(api, event, ctx);
+      return;
+    }
+    if (this.mode === "parent-only") {
+      if (this.agentKind === "sub") {
+        return;
+      }
+      // main or undefined (Pi degrades): notify at parent boundary.
+      await this.notifySettlement(api, event, ctx);
+      return;
+    }
+    // per-subagent: current settlement behavior.
     const notification = this.getAgentEndNotification(event);
     if (!notification) {
       return;
@@ -122,6 +189,31 @@ export class NotificationHookService {
   }
 
   /**
+   * Flush the latest pending sub-agent outcome for the workspace as one
+   * aggregated notification, used by all-complete mode when the parent
+   * agent completes.
+   */
+  public async flushSubagentNotification(
+    api: HookApi,
+    ctx: HookEventContext,
+  ): Promise<void> {
+    const outcome = this.pendingOutcomes[ctx.cwd];
+    delete this.pendingOutcomes[ctx.cwd];
+    if (!outcome) {
+      return;
+    }
+    const template =
+      outcome === "error" || outcome === "aborted"
+        ? { kind: "error", message: "task failed" }
+        : NotificationHookService.NOTIFICATION_BY_OUTCOME[outcome];
+    const kind =
+      template.kind === "complete" && this.completeKind !== "complete"
+        ? this.completeKind
+        : template.kind;
+    await this.sendNotification(api, kind as NotificationEvent, ctx.cwd, template.message, false);
+  }
+
+  /**
    * Emit a completion or error desktop notification when the agent settles.
    */
   public async handleAgentSettled(
@@ -129,6 +221,9 @@ export class NotificationHookService {
     event: SettleEvent,
     ctx: HookEventContext,
   ): Promise<void> {
+    if (this.mode !== "per-subagent") {
+      return;
+    }
     if (this.agentEndNotificationByWorkspace[ctx.cwd]) {
       return;
     }
@@ -146,6 +241,29 @@ export class NotificationHookService {
     event: SettleEvent,
     ctx: HookEventContext,
   ): Promise<void> {
+    if (this.mode === "all-complete") {
+      if (this.agentKind === "main") {
+        this.pendingOutcomes[ctx.cwd] = this.resolveOutcome(event, ctx);
+        await this.flushSubagentNotification(api, ctx);
+        return;
+      }
+      if (this.agentKind === "sub") {
+        this.pendingOutcomes[ctx.cwd] = this.resolveOutcome(event, ctx);
+        return;
+      }
+      // Pi: no sub-agent signal; degrade to per-session completion.
+      await this.notifySettlement(api, event, ctx);
+      return;
+    }
+    if (this.mode === "parent-only") {
+      if (this.agentKind === "sub") {
+        return;
+      }
+      // main or undefined (Pi degrades): notify at parent boundary.
+      await this.notifySettlement(api, event, ctx);
+      return;
+    }
+    // per-subagent: current settlement behavior.
     await this.notifySettlement(api, event, ctx);
   }
 
@@ -154,7 +272,13 @@ export class NotificationHookService {
     event: SettleEvent,
     ctx: HookEventContext,
   ): Promise<void> {
-    const template = this.getSettlementTemplate(event, ctx);
+    let template = this.getSettlementTemplate(event, ctx);
+    if (
+      template.kind === "complete"
+      && this.completeKind !== "complete"
+    ) {
+      template = { kind: this.completeKind, message: template.message };
+    }
     if (
       template.kind === "question"
       && this.questionNotificationByWorkspace[ctx.cwd]
