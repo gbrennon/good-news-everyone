@@ -59,15 +59,6 @@ export class DefaultExtension {
       const hostApi = api as unknown as NotificationCommandHostApi;
       registerNotificationCommand(
         hostApi,
-        {
-          notify: (message: string, _type?: string): void => {
-            void api.exec(
-              "notify-send",
-              [message],
-              { cwd: process.cwd() },
-            );
-          },
-        },
         this.settingsStore,
         this.service,
       );
