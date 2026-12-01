@@ -98,14 +98,20 @@ export interface NotificationCommandUI {
   notify(message: string, type?: string): void;
 }
 
+export interface NotificationCompletionItem {
+  value: string;
+  label: string;
+  description?: string;
+}
+
 export interface NotificationCommandHostApi {
   registerCommand(
     name: string,
     options: {
       description: string;
       getArgumentCompletions?: (
-        args: readonly string[],
-      ) => readonly string[];
+        prefix: string,
+      ) => NotificationCompletionItem[] | null;
       handler: (args: string) => void | Promise<void>;
     },
   ): void;
@@ -116,6 +122,61 @@ interface ConfigurableNotificationService {
     mode?: "per-subagent" | "all-complete" | "parent-only";
     completeKind?: "complete" | "error" | "question";
   }) => void;
+}
+
+const COMMAND_DESCRIPTIONS: Record<string, string> = {
+  show: "Show current notification settings",
+  menu: "List available configuration actions",
+  set: "Set a notification setting",
+  reset: "Reset notification settings",
+};
+
+function completionItems(
+  values: readonly string[],
+  prefix: string,
+  descriptions: Record<string, string> = {},
+): NotificationCompletionItem[] | null {
+  const matches = values.filter((value) => value.startsWith(prefix));
+  if (matches.length === 0) {
+    return null;
+  }
+  return matches.map((value) => {
+    const description = descriptions[value];
+    return description
+      ? { value, label: value, description }
+      : { value, label: value };
+  });
+}
+
+function getArgumentCompletions(
+  prefix: string,
+): NotificationCompletionItem[] | null {
+  const words = prefix.trim().split(/\s+/).filter(Boolean);
+  const hasTrailingSpace = /\s$/.test(prefix);
+  const current = hasTrailingSpace ? "" : (words.pop() ?? "");
+
+  if (words.length === 0) {
+    return completionItems(
+      ["show", "menu", "set", "reset"],
+      current,
+      COMMAND_DESCRIPTIONS,
+    );
+  }
+  if (words[0] === "set" && words.length === 1) {
+    return completionItems(MODE_KEYS, current);
+  }
+  if (words[0] === "set" && words.length === 2) {
+    if (words[1] === "mode") {
+      return completionItems(MODE_VALUES, current);
+    }
+    if (words[1] === "completeKind") {
+      return completionItems(COMPLETE_KIND_VALUES, current);
+    }
+  }
+  if (words[0] === "reset" && words.length === 1) {
+    return completionItems(MODE_KEYS, current);
+  }
+  return null;
 }
 
 /**
@@ -131,34 +192,6 @@ export function registerNotificationCommand(
   settingsStore: NotificationSettingsStore,
   service?: ConfigurableNotificationService,
 ): void {
-  const completions = (args: readonly string[]): readonly string[] => {
-    if (args.length === 0) {
-      return ["show", "menu", "set", "reset"];
-    }
-    if (args.length === 1) {
-      const candidates = ["show", "menu", "set", "reset"];
-      return candidates.filter((c) => c.startsWith(args[0]));
-    }
-    if (args[0] === "set") {
-      if (args.length === 2) {
-        return MODE_KEYS.filter((k) => k.startsWith(args[1]));
-      }
-      if (args.length === 3) {
-        if (args[1] === "mode") {
-          return MODE_VALUES.filter((v) => v.startsWith(args[2]));
-        }
-        if (args[1] === "completeKind") {
-          return COMPLETE_KIND_VALUES.filter((v) => v.startsWith(args[2]));
-        }
-      }
-    }
-    if (args[0] === "reset") {
-      if (args.length === 2) {
-        return MODE_KEYS.filter((k) => k.startsWith(args[1]));
-      }
-    }
-    return [];
-  };
 
   const applySetting = (
     key: "mode" | "completeKind",
@@ -177,7 +210,7 @@ export function registerNotificationCommand(
 
   hostApi.registerCommand("good-news", {
     description: "Configure notification granularity and plan-complete kind",
-    getArgumentCompletions: completions,
+    getArgumentCompletions,
     handler: async (rawArgs: string) => {
       const command = parseCommand(rawArgs);
       switch (command.kind) {
