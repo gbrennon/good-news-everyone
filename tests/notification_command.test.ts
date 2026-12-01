@@ -155,6 +155,27 @@ test("registerNotificationCommand registers good-news and handler applies settin
     completeKind: "complete",
   });
 });
+test("command completions use host autocomplete item objects", () => {
+  const api = makeApi();
+  registerNotificationCommand(api, { notify: () => undefined }, makeStore("completion-items"));
+  const options = api.registered[0].options as {
+    getArgumentCompletions?: (
+      prefix: string,
+    ) => readonly { value: string; label: string }[] | null;
+  };
+  const completions = options.getArgumentCompletions;
+
+  expect(completions).toBeDefined();
+  expect(completions!("set mode a")).toEqual([
+    { value: "all-complete", label: "all-complete" },
+  ]);
+  expect(completions!("reset ")).toEqual([
+    { value: "mode", label: "mode" },
+    { value: "completeKind", label: "completeKind" },
+  ]);
+  expect(completions!("unknown")).toBeNull();
+});
+
 
 test("command set/reset reconfigures running hook service behavior", async () => {
   const service = new NotificationHookService(
