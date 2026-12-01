@@ -1,6 +1,6 @@
 # Good News, Everyone!
 
-Native TypeScript lifecycle notification hook for the Pi coding agent.
+Native TypeScript lifecycle notification hook for the Pi and OMP coding agents.
 It announces your agent's state changes, both the good and the not-so-good.
 
 > [!NOTE]
@@ -76,8 +76,11 @@ manually copied notification hooks. It requires `pi` and/or `omp` on `PATH`.
 
 ## Overview
 
-- Dispatches notifications on `ui_prompt_start` (input needed) and
-  `agent_settled` (complete/error) via `notify-send`.
+- Pi dispatches notifications on `ui_prompt_start` (input needed) and
+  `agent_settled` (complete/error).
+- OMP treats `agent_end` as its terminal lifecycle and classifies question-like
+  final messages there.
+- Both hosts dispatch notifications through `notify-send`.
 - Tracks the latest turn outcome per workspace directory.
 - Re-sends unhandled `question` (input needed) notifications on a fixed interval until the user
 responds, the session shuts down, or a reminder cap is reached.
