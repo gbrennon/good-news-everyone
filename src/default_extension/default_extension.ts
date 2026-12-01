@@ -6,7 +6,10 @@ import { NotificationHooksExtension } from "../notification_hooks_extension";
 import { NotificationSettingsStore } from "../notification_settings";
 import { ReminderCoordinator } from "../reminder_coordinator";
 import { SystemScheduler } from "../system_scheduler";
-import { registerNotificationCommand } from "../notification_command";
+import {
+  registerNotificationCommand,
+  type NotificationCommandHostApi,
+} from "../notification_command";
 
 /**
  * Compose and expose the production notification extension.
@@ -53,18 +56,7 @@ export class DefaultExtension {
     const agentApi = api as { agent?: { kind?: "main" | "sub" } };
     this.service.setAgentKind(agentApi.agent?.kind);
     if ("registerCommand" in api) {
-      const hostApi = api as unknown as {
-        registerCommand(
-          name: string,
-          options: {
-            description: string;
-            getArgumentCompletions?: (
-              args: readonly string[],
-            ) => readonly string[];
-            handler: (args: string) => void | Promise<void>;
-          },
-        ): void;
-      };
+      const hostApi = api as unknown as NotificationCommandHostApi;
       registerNotificationCommand(
         hostApi,
         {
