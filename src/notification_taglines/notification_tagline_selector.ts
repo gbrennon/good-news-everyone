@@ -37,6 +37,11 @@ export class NotificationTaglineSelector {
       { title: "Good news, Leela!", body: "I landed the contract to empty the spittoons." },
       { title: "Good news, everyone!", body: "The customer paid in advance." },
       { title: "Good news, everyone!", body: "The invention is ready for a completely safe test." },
+      { title: "Good news, everyone!", body: "Your stem cells are cancer-free!" },
+      { title: "Good news, everyone!", body: "The battery is charged and the lawyer is paid." },
+      { title: "Good news, everyone!", body: "We're going to the dump!" },
+      { title: "Good news, everyone!", body: "The bridge is out!" },
+      { title: "Good news, everyone!", body: "There's no such thing as ghosts." },
     ],
     error: [
       {

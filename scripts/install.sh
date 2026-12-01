@@ -36,14 +36,16 @@ for agent in "${agents[@]}"; do
   case "$agent" in
     pi)
       extension_dir="${HOME}/.pi/agent/extensions"
+      entrypoint="${root_dir}/src/index.ts"
       ;;
     omp)
       extension_dir="${HOME}/.omp/agent/extensions"
+      entrypoint="${root_dir}/src/omp.ts"
       ;;
   esac
 
   mkdir -p "$extension_dir"
-  "$bun_command" build "$root_dir/src/index.ts" \
+  "$bun_command" build "$entrypoint" \
     --target bun \
     --format esm \
     --outfile "$tmp_dir/good-news-everyone-hook.ts" \
