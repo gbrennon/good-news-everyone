@@ -20,44 +20,61 @@ if ! command -v "$bun_command" >/dev/null 2>&1; then
   exit 1
 fi
 
+cd "$root_dir"
+package_name="$("$bun_command" -e 'console.log((await Bun.file("package.json").json()).name)')"
+package_version="$("$bun_command" -e 'console.log((await Bun.file("package.json").json()).version)')"
+
 if [[ "$#" == 1 ]]; then
   agents=("$1")
 else
   agents=(pi omp)
 fi
 
-tmp_dir="$(mktemp -d)"
-cleanup() {
-  rm -rf "$tmp_dir"
-}
-trap cleanup EXIT
-
-for agent in "${agents[@]}"; do
+remove_legacy_hooks() {
+  local agent="$1"
+  local extension_dir
   case "$agent" in
     pi)
       extension_dir="${HOME}/.pi/agent/extensions"
-      entrypoint="${root_dir}/src/index.ts"
       ;;
     omp)
       extension_dir="${HOME}/.omp/agent/extensions"
-      entrypoint="${root_dir}/src/omp.ts"
       ;;
   esac
 
-  mkdir -p "$extension_dir"
-  "$bun_command" build "$entrypoint" \
-    --target bun \
-    --format esm \
-    --outfile "$tmp_dir/good-news-everyone-hook.ts" \
-    --define "process.env.PI_HOOK_AGENT=\"$agent\"" >/dev/null
-  rm -f "$extension_dir/ai-toolkit-notify.ts"
-  rm -f "$extension_dir/ai-toolkit-notify-hook.ts"
-  rm -f "$extension_dir/gb-agent-notifications-hook.ts"
+  rm -f \
+    "$extension_dir/ai-toolkit-notify.ts" \
+    "$extension_dir/ai-toolkit-notify-hook.ts" \
+    "$extension_dir/gb-agent-notifications-hook.ts" \
+    "$extension_dir/good-news-everyone-hook.ts"
   if [[ "$agent" == "omp" ]]; then
     rm -f "${HOME}/.omp/agent/hooks/post/ai-toolkit-notify.ts"
   fi
-  cp "$tmp_dir/good-news-everyone-hook.ts" \
-    "$extension_dir/good-news-everyone-hook.ts"
-  printf 'installed Good News, Everyone! hook for %s in %s\n' \
-    "$agent" "$extension_dir"
+}
+
+install_agent() {
+  local agent="$1"
+  case "$agent" in
+    pi)
+      command -v pi >/dev/null 2>&1 || {
+        printf 'required command not found: pi\n' >&2
+        exit 1
+      }
+      pi install "npm:${package_name}@${package_version}"
+      ;;
+    omp)
+      command -v omp >/dev/null 2>&1 || {
+        printf 'required command not found: omp\n' >&2
+        exit 1
+      }
+      omp plugin install "${package_name}@${package_version}" --force
+      ;;
+  esac
+  remove_legacy_hooks "$agent"
+  printf 'installed %s@%s for %s through the package manager\n' \
+    "$package_name" "$package_version" "$agent"
+}
+
+for agent in "${agents[@]}"; do
+  install_agent "$agent"
 done
