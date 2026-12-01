@@ -39,34 +39,36 @@ Shown when the agent fails or is aborted.
 
 ## Installation
 
-### Pi
+### From npm
 
-Install the package with the Pi package manager:
+Install the published package with the host package manager:
 
 ```bash
 pi install npm:@gbrennon/good-news-everyone@0.1.0
-```
-
-Pi loads `src/index.ts` from the package manifest.
-
-### OMP
-
-Install the package with the OMP plugin manager:
-
-```bash
 omp plugin install @gbrennon/good-news-everyone@0.1.0
 ```
 
-OMP loads the dedicated `src/omp.ts` entrypoint, which uses the `agent_end`
-lifecycle. Restart OMP after installing or updating the plugin.
+Pi loads `src/index.ts`; OMP loads the dedicated `src/omp.ts` entrypoint.
+Restart the host after installing or updating the package.
 
-### Manual installation
+### From this checkout
 
-To install both hooks directly into the user extension directories:
+Use the installer script when installing from a repository checkout:
+
+```bash
+./scripts/install.sh pi
+./scripts/install.sh omp
+```
+
+Omit the agent name to install for both hosts:
 
 ```bash
 ./scripts/install.sh
 ```
+
+The script reads the package name and version from `package.json`, delegates to
+the Pi or OMP package manager, and removes known legacy manually copied
+notification hooks. It requires `bun`, `pi`, and/or `omp` on `PATH`.
 
 ## Overview
 
