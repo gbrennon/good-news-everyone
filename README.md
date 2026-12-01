@@ -41,12 +41,15 @@ Shown when the agent fails or is aborted.
 
 ### From npm
 
-Install the published package with the host package manager:
+Install the latest published package with the host package manager:
 
 ```bash
-pi install npm:@gbrennon/good-news-everyone@0.1.0
-omp plugin install @gbrennon/good-news-everyone@0.1.0
+pi install npm:@gbrennon/good-news-everyone
+omp plugin install @gbrennon/good-news-everyone
 ```
+
+Omit the version suffix to resolve the npm `latest` release. To pin a specific
+release, append `@X.Y.Z` to the package name.
 
 Pi loads `src/index.ts`; OMP loads the dedicated `src/omp.ts` entrypoint.
 Restart the host after installing or updating the package.
