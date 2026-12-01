@@ -66,9 +66,10 @@ Omit the agent name to install for both hosts:
 ./scripts/install.sh
 ```
 
-The script reads the package name and version from `package.json`, delegates to
-the Pi or OMP package manager, and removes known legacy manually copied
-notification hooks. It requires `bun`, `pi`, and/or `omp` on `PATH`.
+The script installs the current checkout path through the Pi or OMP package
+manager, so it uses the entrypoints and command code in this checkout rather
+than a potentially stale published version. It also removes known legacy
+manually copied notification hooks. It requires `pi` and/or `omp` on `PATH`.
 
 ## Overview
 

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-bun_command="${BUN_COMMAND:-bun}"
+package_name="@gbrennon/good-news-everyone"
 
 if [[ "$#" -gt 1 ]]; then
   printf 'usage: %s [pi|omp]\n' "$0" >&2
@@ -14,15 +14,6 @@ if [[ "$#" == 1 && "$1" != "pi" && "$1" != "omp" ]]; then
   printf 'usage: %s [pi|omp]\n' "$0" >&2
   exit 2
 fi
-
-if ! command -v "$bun_command" >/dev/null 2>&1; then
-  printf 'required command not found: %s\n' "$bun_command" >&2
-  exit 1
-fi
-
-cd "$root_dir"
-package_name="$("$bun_command" -e 'console.log((await Bun.file("package.json").json()).name)')"
-package_version="$("$bun_command" -e 'console.log((await Bun.file("package.json").json()).version)')"
 
 if [[ "$#" == 1 ]]; then
   agents=("$1")
@@ -60,19 +51,20 @@ install_agent() {
         printf 'required command not found: pi\n' >&2
         exit 1
       }
-      pi install "npm:${package_name}@${package_version}"
+      pi remove "npm:${package_name}" >/dev/null 2>&1 || true
+      pi remove "$root_dir" >/dev/null 2>&1 || true
+      pi install "$root_dir" --approve
       ;;
     omp)
       command -v omp >/dev/null 2>&1 || {
         printf 'required command not found: omp\n' >&2
         exit 1
       }
-      omp plugin install "${package_name}@${package_version}" --force
+      omp plugin install "$root_dir" --force
       ;;
   esac
   remove_legacy_hooks "$agent"
-  printf 'installed %s@%s for %s through the package manager\n' \
-    "$package_name" "$package_version" "$agent"
+  printf 'installed checkout for %s through the package manager\n' "$agent"
 }
 
 for agent in "${agents[@]}"; do

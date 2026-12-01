@@ -77,7 +77,7 @@ function parseReset(args: string[]): NotificationCommand {
 export function parseCommand(args: string): NotificationCommand {
   const tokens = args.trim().split(/\s+/).filter((token) => token.length > 0);
   if (tokens.length === 0) {
-    return { kind: "show" };
+    return { kind: "menu" };
   }
   const [head, ...rest] = tokens;
   switch (head) {
@@ -94,8 +94,17 @@ export function parseCommand(args: string): NotificationCommand {
   }
 }
 
-export interface NotificationCommandUI {
-  notify(message: string, type?: string): void;
+export interface NotificationCommandContext {
+  ui?: {
+    notify(message: string, type?: "info" | "error"): void;
+    select?(title: string, options: string[]): Promise<string | undefined>;
+  };
+}
+
+export interface NotificationCompletionItem {
+  value: string;
+  label: string;
+  description?: string;
 }
 
 export interface NotificationCommandHostApi {
@@ -104,9 +113,12 @@ export interface NotificationCommandHostApi {
     options: {
       description: string;
       getArgumentCompletions?: (
-        args: readonly string[],
-      ) => readonly string[];
-      handler: (args: string) => void | Promise<void>;
+        prefix: string,
+      ) => NotificationCompletionItem[] | null;
+      handler: (
+        args: string,
+        context: NotificationCommandContext,
+      ) => void | Promise<void>;
     },
   ): void;
 }
@@ -118,113 +130,210 @@ interface ConfigurableNotificationService {
   }) => void;
 }
 
-/**
- * Register the `good-news` command on a host API that exposes
- * `registerCommand` (checked structurally at runtime).
- *
- * The optional `service` lets `set`/`reset` reconfigure the running hook
- * service in the same process, not just persist to the settings store.
- */
+const COMMAND_DESCRIPTIONS: Record<string, string> = {
+  show: "Show current notification settings",
+  menu: "List available configuration actions",
+  set: "Set a notification setting",
+  reset: "Reset notification settings",
+};
+
+function completionItems(
+  values: readonly string[],
+  prefix: string,
+  descriptions: Record<string, string> = {},
+): NotificationCompletionItem[] | null {
+  const matches = values.filter((value) => value.startsWith(prefix));
+  if (matches.length === 0) {
+    return null;
+  }
+  return matches.map((value) => {
+    const description = descriptions[value];
+    return description
+      ? { value, label: value, description }
+      : { value, label: value };
+  });
+}
+
+function getArgumentCompletions(
+  prefix: string,
+): NotificationCompletionItem[] | null {
+  const words = prefix.trim().split(/\s+/).filter(Boolean);
+  const hasTrailingSpace = /\s$/.test(prefix);
+  const current = hasTrailingSpace ? "" : (words.pop() ?? "");
+
+  if (words.length === 0) {
+    return completionItems(
+      ["show", "menu", "set", "reset"],
+      current,
+      COMMAND_DESCRIPTIONS,
+    );
+  }
+  if (words[0] === "set" && words.length === 1) {
+    return completionItems(MODE_KEYS, current);
+  }
+  if (words[0] === "set" && words.length === 2) {
+    if (words[1] === "mode") {
+      return completionItems(MODE_VALUES, current);
+    }
+    if (words[1] === "completeKind") {
+      return completionItems(COMPLETE_KIND_VALUES, current);
+    }
+  }
+  if (words[0] === "reset" && words.length === 1) {
+    return completionItems(MODE_KEYS, current);
+  }
+  return null;
+}
+
+function notify(
+  context: NotificationCommandContext,
+  message: string,
+  type: "info" | "error" = "info",
+): void {
+  context.ui?.notify?.(message, type);
+}
+
+async function showSettings(
+  context: NotificationCommandContext,
+  settingsStore: NotificationSettingsStore,
+  status?: string,
+): Promise<void> {
+  const settings = settingsStore.load();
+  const lines = [
+    status,
+    `Notification settings (${settingsStore.getConfigPath()}):`,
+    `  mode = ${settings.mode}`,
+    `  completeKind = ${settings.completeKind}`,
+  ].filter((line): line is string => line !== undefined);
+  notify(context, lines.join("\n"));
+}
+
+function configureSetting(
+  service: ConfigurableNotificationService | undefined,
+  key: "mode" | "completeKind",
+  value: string,
+): void {
+  if (key === "mode") {
+    service?.configure?.({
+      mode: value as "per-subagent" | "all-complete" | "parent-only",
+    });
+    return;
+  }
+  service?.configure?.({
+    completeKind: value as "complete" | "error" | "question",
+  });
+}
+
+async function setSetting(
+  context: NotificationCommandContext,
+  settingsStore: NotificationSettingsStore,
+  service: ConfigurableNotificationService | undefined,
+  key: "mode" | "completeKind",
+  value: string,
+): Promise<void> {
+  await settingsStore.saveSetting(key, value);
+  configureSetting(service, key, value);
+  await showSettings(context, settingsStore, `Set ${key}=${value}`);
+}
+
+async function resetSetting(
+  context: NotificationCommandContext,
+  settingsStore: NotificationSettingsStore,
+  service: ConfigurableNotificationService | undefined,
+  key?: "mode" | "completeKind",
+): Promise<void> {
+  settingsStore.reset(key);
+  if (key) {
+    configureSetting(service, key, key === "mode" ? "per-subagent" : "complete");
+  } else {
+    service?.configure?.({
+      mode: "per-subagent",
+      completeKind: "complete",
+    });
+  }
+  await showSettings(
+    context,
+    settingsStore,
+    `Reset${key ? ` ${key}` : " all"} settings`,
+  );
+}
+
+async function handleMenu(
+  context: NotificationCommandContext,
+  settingsStore: NotificationSettingsStore,
+  service: ConfigurableNotificationService | undefined,
+): Promise<void> {
+  const select = context.ui?.select?.bind(context.ui);
+  if (!select) {
+    await showSettings(context, settingsStore);
+    return;
+  }
+  const action = await select("Good news settings", [...MENU_ACTIONS]);
+  if (!action) return;
+  if (action === "Show current settings") {
+    await showSettings(context, settingsStore);
+    return;
+  }
+  if (action === "Set notification mode") {
+    const value = await select("Set notification mode", [...MODE_VALUES]);
+    if (value) await setSetting(context, settingsStore, service, "mode", value);
+    return;
+  }
+  if (action === "Set plan-complete kind") {
+    const value = await select("Set plan-complete kind", [...COMPLETE_KIND_VALUES]);
+    if (value) {
+      await setSetting(context, settingsStore, service, "completeKind", value);
+    }
+    return;
+  }
+  if (action === "Reset a setting") {
+    const key = await select("Reset which setting?", [...MODE_KEYS]);
+    if (key === "mode" || key === "completeKind") {
+      await resetSetting(context, settingsStore, service, key);
+    }
+    return;
+  }
+  if (action === "Reset all settings") {
+    await resetSetting(context, settingsStore, service);
+    return;
+  }
+  throw new Error(`Unknown settings menu action: ${action}`);
+}
+
+async function handleCommand(
+  command: NotificationCommand,
+  context: NotificationCommandContext,
+  settingsStore: NotificationSettingsStore,
+  service: ConfigurableNotificationService | undefined,
+): Promise<void> {
+  if (command.kind === "show") {
+    await showSettings(context, settingsStore);
+    return;
+  }
+  if (command.kind === "menu") {
+    await handleMenu(context, settingsStore, service);
+    return;
+  }
+  if (command.kind === "set") {
+    await setSetting(context, settingsStore, service, command.key, command.value);
+    return;
+  }
+  await resetSetting(context, settingsStore, service, command.key);
+}
+
 export function registerNotificationCommand(
   hostApi: NotificationCommandHostApi,
-  ui: NotificationCommandUI,
   settingsStore: NotificationSettingsStore,
   service?: ConfigurableNotificationService,
 ): void {
-  const completions = (args: readonly string[]): readonly string[] => {
-    if (args.length === 0) {
-      return ["show", "menu", "set", "reset"];
-    }
-    if (args.length === 1) {
-      const candidates = ["show", "menu", "set", "reset"];
-      return candidates.filter((c) => c.startsWith(args[0]));
-    }
-    if (args[0] === "set") {
-      if (args.length === 2) {
-        return MODE_KEYS.filter((k) => k.startsWith(args[1]));
-      }
-      if (args.length === 3) {
-        if (args[1] === "mode") {
-          return MODE_VALUES.filter((v) => v.startsWith(args[2]));
-        }
-        if (args[1] === "completeKind") {
-          return COMPLETE_KIND_VALUES.filter((v) => v.startsWith(args[2]));
-        }
-      }
-    }
-    if (args[0] === "reset") {
-      if (args.length === 2) {
-        return MODE_KEYS.filter((k) => k.startsWith(args[1]));
-      }
-    }
-    return [];
-  };
-
-  const applySetting = (
-    key: "mode" | "completeKind",
-    value: string,
-  ): void => {
-    if (key === "mode") {
-      service?.configure({
-        mode: value as "per-subagent" | "all-complete" | "parent-only",
-      });
-    } else {
-      service?.configure({
-        completeKind: value as "complete" | "error" | "question",
-      });
-    }
-  };
-
   hostApi.registerCommand("good-news", {
     description: "Configure notification granularity and plan-complete kind",
-    getArgumentCompletions: completions,
-    handler: async (rawArgs: string) => {
-      const command = parseCommand(rawArgs);
-      switch (command.kind) {
-        case "show": {
-          const settings = settingsStore.load();
-          ui.notify(
-            `Notification settings (${settingsStore.getConfigPath()}):\n` +
-              `  mode = ${settings.mode}\n` +
-              `  completeKind = ${settings.completeKind}`,
-          );
-          return;
-        }
-        case "menu": {
-          ui.notify(
-            `Notification actions:\n${MENU_ACTIONS.map((a) => `  - ${a}`).join("\n")}`,
-          );
-          return;
-        }
-        case "set": {
-          await settingsStore.saveSetting(command.key, command.value);
-          applySetting(command.key, command.value);
-          const settings = settingsStore.load();
-          ui.notify(
-            `Set ${command.key}=${settings[command.key]} (${settingsStore.getConfigPath()})`,
-          );
-          return;
-        }
-        case "reset": {
-          settingsStore.reset(command.key);
-          if (command.key === "mode") {
-            service?.configure({ mode: "per-subagent" });
-          } else if (command.key === "completeKind") {
-            service?.configure({ completeKind: "complete" });
-          } else {
-            service?.configure({
-              mode: "per-subagent",
-              completeKind: "complete",
-            });
-          }
-          const settings = settingsStore.load();
-          ui.notify(
-            `Reset${command.key ? ` ${command.key}` : " all"} settings (${settingsStore.getConfigPath()}):\n` +
-              `  mode = ${settings.mode}\n` +
-              `  completeKind = ${settings.completeKind}`,
-          );
-          return;
-        }
+    getArgumentCompletions,
+    handler: async (rawArgs: string, context: NotificationCommandContext) => {
+      try {
+        await handleCommand(parseCommand(rawArgs), context, settingsStore, service);
+      } catch (error) {
+        notify(context, error instanceof Error ? error.message : String(error), "error");
       }
     },
   });

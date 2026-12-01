@@ -3,8 +3,8 @@ import { join } from "node:path";
 import {
   MENU_ACTIONS,
   NotificationCommand,
+  NotificationCommandContext,
   NotificationCommandHostApi,
-  NotificationCommandUI,
   NotificationSettingsStore,
   parseCommand,
   registerNotificationCommand,
@@ -24,6 +24,9 @@ function tempConfigPath(suffix = "settings"): string {
 
 function makeStore(suffix = "settings"): NotificationSettingsStore {
   return new NotificationSettingsStore({ configPath: tempConfigPath(suffix) });
+}
+function silentCommandContext(): NotificationCommandContext {
+  return { ui: { notify: () => undefined } };
 }
 
 function makeApi(): NotificationCommandHostApi & {
@@ -51,8 +54,8 @@ function makeApi(): NotificationCommandHostApi & {
   return api;
 }
 
-test("parseCommand show with no args", () => {
-  expect(parseCommand("")).toEqual({ kind: "show" });
+test("parseCommand opens the menu with no args", () => {
+  expect(parseCommand("")).toEqual({ kind: "menu" });
   expect(parseCommand("show")).toEqual({ kind: "show" });
 });
 
@@ -114,18 +117,25 @@ test("MENU_ACTIONS lists five actions", () => {
 test("registerNotificationCommand registers good-news and handler applies settings", async () => {
   const store = makeStore("reg");
   const notifications: string[] = [];
-  const ui: NotificationCommandUI = {
-    notify(message: string, _type?: string): void {
-      notifications.push(message);
+  const context: NotificationCommandContext = {
+    ui: {
+      notify(message: string): void {
+        notifications.push(message);
+      },
     },
   };
   const api = makeApi();
-  let capturedHandler: ((args: string) => void | Promise<void>) | undefined;
+  let capturedHandler:
+    | ((args: string, context: NotificationCommandContext) => void | Promise<void>)
+    | undefined;
   api.registerCommand = (name, options) => {
     api.registered.push({ name, options });
     if (options && typeof options === "object") {
       const o = options as {
-        handler?: (args: string) => void | Promise<void>;
+        handler?: (
+          args: string,
+          context: NotificationCommandContext,
+        ) => void | Promise<void>;
       };
       if (o.handler) {
         capturedHandler = o.handler;
@@ -133,28 +143,96 @@ test("registerNotificationCommand registers good-news and handler applies settin
     }
   };
 
-  registerNotificationCommand(api, ui, store);
+  registerNotificationCommand(api, store);
 
   expect(api.registered).toHaveLength(1);
   expect(api.registered[0].name).toBe("good-news");
   expect(capturedHandler).toBeDefined();
 
-  await capturedHandler!("set mode all-complete");
+  await capturedHandler!("set mode all-complete", context);
   expect(notifications[notifications.length - 1]).toContain("mode=all-complete");
   expect(store.load().mode).toBe("all-complete");
 
-  await capturedHandler!("show");
+  await capturedHandler!("show", context);
   expect(notifications[notifications.length - 1]).toContain("mode = all-complete");
   expect(notifications[notifications.length - 1]).toContain(
     "completeKind = complete",
   );
 
-  await capturedHandler!("reset");
+  await capturedHandler!("reset", context);
   expect(store.load()).toEqual({
     mode: "per-subagent",
     completeKind: "complete",
   });
 });
+test("menu uses agent UI selection and notification context", async () => {
+  const api = makeApi();
+  const store = makeStore("agent-menu");
+  const agentNotifications: string[] = [];
+  const selections: { title: string; options: string[] }[] = [];
+  let capturedHandler:
+    | ((args: string, context: NotificationCommandContext) => void | Promise<void>)
+    | undefined;
+  api.registerCommand = (name, options) => {
+    api.registered.push({ name, options });
+    if (options && typeof options === "object") {
+      const handler = (options as {
+        handler?: (
+          args: string,
+          context: NotificationCommandContext,
+        ) => void | Promise<void>;
+      }).handler;
+      if (handler) capturedHandler = handler;
+    }
+  };
+
+  registerNotificationCommand(api, store);
+
+  const context: NotificationCommandContext = {
+    ui: {
+      notify(message: string): void {
+        agentNotifications.push(message);
+      },
+      async select(title: string, options: string[]): Promise<string | undefined> {
+        selections.push({ title, options });
+        return title === "Good news settings"
+          ? "Set notification mode"
+          : "all-complete";
+      },
+    },
+  };
+
+  await capturedHandler!("menu", context);
+
+  expect(selections[0]).toEqual({
+    title: "Good news settings",
+    options: [...MENU_ACTIONS],
+  });
+  expect(agentNotifications).toHaveLength(1);
+  expect(agentNotifications[0]).toContain("mode = all-complete");
+});
+
+test("command completions use host autocomplete item objects", () => {
+  const api = makeApi();
+  registerNotificationCommand(api, makeStore("completion-items"));
+  const options = api.registered[0].options as {
+    getArgumentCompletions?: (
+      prefix: string,
+    ) => readonly { value: string; label: string }[] | null;
+  };
+  const completions = options.getArgumentCompletions;
+
+  expect(completions).toBeDefined();
+  expect(completions!("set mode a")).toEqual([
+    { value: "all-complete", label: "all-complete" },
+  ]);
+  expect(completions!("reset ")).toEqual([
+    { value: "mode", label: "mode" },
+    { value: "completeKind", label: "completeKind" },
+  ]);
+  expect(completions!("unknown")).toBeNull();
+});
+
 
 test("command set/reset reconfigures running hook service behavior", async () => {
   const service = new NotificationHookService(
@@ -164,13 +242,20 @@ test("command set/reset reconfigures running hook service behavior", async () =>
     "per-subagent",
     "complete",
   );
-  let lastHandler: ((args: string) => void | Promise<void>) | undefined;
+  let lastHandler:
+    | ((args: string, context: NotificationCommandContext) => void | Promise<void>)
+    | undefined;
   const registered: { name: string; options: unknown }[] = [];
   const api: NotificationCommandHostApi = {
     registerCommand(_name: string, options: unknown): void {
       registered.push({ name: "good-news", options });
       if (options && typeof options === "object") {
-        const o = options as { handler?: (args: string) => void | Promise<void> };
+        const o = options as {
+          handler?: (
+            args: string,
+            context: NotificationCommandContext,
+          ) => void | Promise<void>;
+        };
         if (o.handler) {
           lastHandler = o.handler;
         }
@@ -180,18 +265,18 @@ test("command set/reset reconfigures running hook service behavior", async () =>
 
   const store = makeStore("live-update");
 
-  registerNotificationCommand(api, { notify: () => undefined }, store, service);
+  registerNotificationCommand(api, store, service);
 
   expect(registered).toHaveLength(1);
   expect(lastHandler).toBeDefined();
 
-  await lastHandler!("set mode all-complete");
+  await lastHandler!("set mode all-complete", silentCommandContext());
   expect(store.load().mode).toBe("all-complete");
 
-  await lastHandler!("set completeKind error");
+  await lastHandler!("set completeKind error", silentCommandContext());
   expect(store.load().completeKind).toBe("error");
 
-  await lastHandler!("reset");
+  await lastHandler!("reset", silentCommandContext());
   expect(store.load()).toEqual({
     mode: "per-subagent",
     completeKind: "complete",
@@ -236,13 +321,20 @@ test("command set completeKind error changes running hook notification behavior"
   new NotificationHooksExtension(service, "end").register(api);
   const ctx: HookEventContext = { cwd: "/work/repo" };
 
-  let lastHandler: ((args: string) => void | Promise<void>) | undefined;
+  let lastHandler:
+    | ((args: string, context: NotificationCommandContext) => void | Promise<void>)
+    | undefined;
   const registered: { name: string; options: unknown }[] = [];
   const cmdApi: NotificationCommandHostApi = {
     registerCommand(_name: string, options: unknown): void {
       registered.push({ name: "good-news", options });
       if (options && typeof options === "object") {
-        const o = options as { handler?: (args: string) => void | Promise<void> };
+        const o = options as {
+          handler?: (
+            args: string,
+            context: NotificationCommandContext,
+          ) => void | Promise<void>;
+        };
         if (o.handler) {
           lastHandler = o.handler;
         }
@@ -252,7 +344,7 @@ test("command set completeKind error changes running hook notification behavior"
 
   const store = makeStore("live-update-behavior");
 
-  registerNotificationCommand(cmdApi, { notify: () => undefined }, store, service);
+  registerNotificationCommand(cmdApi, store, service);
 
   // Before: completeKind=complete → no --urgency=critical on success.
   await api.lifecycleHandlers.agent_end!(
@@ -262,7 +354,7 @@ test("command set completeKind error changes running hook notification behavior"
   expect(api.lastNotification()![0]).not.toBe("--urgency=critical");
 
   // Command changes live behavior: completeKind=error → critical urgency on success.
-  await lastHandler!("set completeKind error");
+  await lastHandler!("set completeKind error", silentCommandContext());
   await api.lifecycleHandlers.agent_end!(
     { messages: [{ role: "assistant", stopReason: "stop", content: "All set." }] },
     ctx,
@@ -270,7 +362,7 @@ test("command set completeKind error changes running hook notification behavior"
   expect(api.lastNotification()![0]).toBe("--urgency=critical");
 
   // Reset restores default behavior.
-  await lastHandler!("reset");
+  await lastHandler!("reset", silentCommandContext());
   await api.lifecycleHandlers.agent_end!(
     { messages: [{ role: "assistant", stopReason: "stop", content: "All set." }] },
     ctx,
@@ -314,13 +406,20 @@ test("command set mode all-complete changes running hook defer/flush behavior", 
   const api = new FakeHookApi();
   new NotificationHooksExtension(service, "end").register(api);
 
-  let lastHandler: ((args: string) => void | Promise<void>) | undefined;
+  let lastHandler:
+    | ((args: string, context: NotificationCommandContext) => void | Promise<void>)
+    | undefined;
   const registered: { name: string; options: unknown }[] = [];
   const cmdApi: NotificationCommandHostApi = {
     registerCommand(_name: string, options: unknown): void {
       registered.push({ name: "good-news", options });
       if (options && typeof options === "object") {
-        const o = options as { handler?: (args: string) => void | Promise<void> };
+        const o = options as {
+          handler?: (
+            args: string,
+            context: NotificationCommandContext,
+          ) => void | Promise<void>;
+        };
         if (o.handler) {
           lastHandler = o.handler;
         }
@@ -329,7 +428,7 @@ test("command set mode all-complete changes running hook defer/flush behavior", 
   };
   const store = makeStore("live-update-mode");
   const ctx: HookEventContext = { cwd: "/work/repo" };
-  registerNotificationCommand(cmdApi, { notify: () => undefined }, store, service);
+  registerNotificationCommand(cmdApi, store, service);
   const settled: SettleEvent = {
     messages: [
       { role: "assistant", stopReason: "stop" as const, content: "All set." },
@@ -342,7 +441,7 @@ test("command set mode all-complete changes running hook defer/flush behavior", 
   api.calls.length = 0;
 
   // Switch to all-complete: sub agent_end defers (no notification).
-  await lastHandler!("set mode all-complete");
+  await lastHandler!("set mode all-complete", silentCommandContext());
   expect(store.load().mode).toBe("all-complete");
   await api.lifecycleHandlers.agent_end!(settled, ctx);
   expect(api.lastNotification()).toBeUndefined();
@@ -355,7 +454,7 @@ test("command set mode all-complete changes running hook defer/flush behavior", 
   api.calls.length = 0;
 
   // Reset restores per-subagent behavior.
-  await lastHandler!("reset");
+  await lastHandler!("reset", silentCommandContext());
   await api.lifecycleHandlers.agent_end!(settled, ctx);
   expect(api.lastNotification()![0]).not.toBeUndefined();
 });
