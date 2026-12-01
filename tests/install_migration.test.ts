@@ -43,13 +43,12 @@ async function runInstall(agent: "pi" | "omp"): Promise<{
   const commandPath = join(bin, agent);
   await writeFile(
     commandPath,
-    '#!/bin/sh\nprintf "%s\\n" "$*" > "$INSTALL_LOG"\n',
+    '#!/bin/sh\nprintf "%s\\n" "$*" >> "$INSTALL_LOG"\n',
   );
   await chmod(commandPath, 0o755);
   const result = Bun.spawnSync(["bash", "scripts/install.sh", agent], {
     cwd: join(import.meta.dir, ".."),
     env: {
-      BUN_COMMAND: process.execPath,
       HOME: home,
       INSTALL_LOG: commandLogPath,
       PATH: `${bin}:${process.env.PATH ?? ""}`,
@@ -63,7 +62,15 @@ async function runInstall(agent: "pi" | "omp"): Promise<{
 test("pi install delegates to the package manager and removes legacy hooks", async () => {
   const { commandLog, home, legacyPaths } = await runInstall("pi");
   try {
-    expect(commandLog).toContain("install npm:@gbrennon/good-news-everyone@0.1.0");
+    const root = join(import.meta.dir, "..");
+    const removeRegistry = "remove npm:@gbrennon/good-news-everyone";
+    const removeCheckout = `remove ${root}`;
+    const installCheckout = `install ${root} --approve`;
+    expect(commandLog).toContain(removeRegistry);
+    expect(commandLog).toContain(removeCheckout);
+    expect(commandLog).toContain(installCheckout);
+    expect(commandLog.indexOf(removeRegistry)).toBeLessThan(commandLog.indexOf(removeCheckout));
+    expect(commandLog.indexOf(removeCheckout)).toBeLessThan(commandLog.indexOf(installCheckout));
     for (const path of legacyPaths) {
       expect(await exists(path)).toBe(false);
     }
@@ -75,7 +82,9 @@ test("pi install delegates to the package manager and removes legacy hooks", asy
 test("omp install delegates to the plugin manager and removes legacy hooks", async () => {
   const { commandLog, home, legacyPaths } = await runInstall("omp");
   try {
-    expect(commandLog).toContain("plugin install @gbrennon/good-news-everyone@0.1.0 --force");
+    expect(commandLog).toContain(
+      `plugin install ${join(import.meta.dir, "..")} --force`,
+    );
     for (const path of legacyPaths) {
       expect(await exists(path)).toBe(false);
     }
