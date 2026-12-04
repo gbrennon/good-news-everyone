@@ -13,6 +13,7 @@ export type {
   SettleContext,
   SettleEvent,
   SettleMessage,
+  ToolCallEvent,
   ToolInputPayload,
   ToolResultEvent,
   ToolResultPatch,

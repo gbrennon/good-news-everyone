@@ -5,6 +5,7 @@ import type {
   NotificationEvent,
   SettleEvent,
   SettleMessage,
+  ToolCallEvent,
 } from "../contracts";
 import {
   NotificationTaglineSelector,
@@ -19,7 +20,7 @@ import type {
 
 
 /**
- * Dispatch desktop lifecycle notifications for the Pi coding agent.
+ * Dispatch desktop lifecycle notifications for the Pi and OMP coding agents.
  *
  * Tracks the latest turn outcome per workspace directory and invokes
  * notify-send on prompt questions and agent settlement.
@@ -105,6 +106,20 @@ export class NotificationHookService {
     }
     this.questionNotificationByWorkspace[ctx.cwd] = true;
     await this.sendNotification(api, "question", ctx.cwd, "input needed");
+  }
+
+  /**
+   * Notify the user when OMP invokes its built-in ask tool.
+   */
+  public async handleToolCall(
+    api: HookApi,
+    event: ToolCallEvent,
+    ctx: HookEventContext,
+  ): Promise<void> {
+    if (event.toolName !== "ask") {
+      return;
+    }
+    await this.handlePromptStart(api, ctx);
   }
 
   /**

@@ -12,6 +12,7 @@ export type { SettleContentBlock } from "./settle_content_block";
 export type { SettleContext } from "./settle_context";
 export type { SettleEvent } from "./settle_event";
 export type { SettleMessage } from "./settle_message";
+export type { ToolCallEvent } from "./tool_call_event";
 export type { ToolInputPayload } from "./tool_input_payload";
 export type { ToolResultEvent } from "./tool_result_event";
 export type { ToolResultPatch } from "./tool_result_patch";

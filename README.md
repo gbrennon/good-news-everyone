@@ -78,8 +78,9 @@ manually copied notification hooks. It requires `pi` and/or `omp` on `PATH`.
 
 - Pi dispatches notifications on `ui_prompt_start` (input needed) and
   `agent_settled` (complete/error).
-- OMP treats `agent_end` as its terminal lifecycle and classifies question-like
-  final messages there.
+- OMP dispatches `question` on `tool_call` for its built-in `ask` tool, then
+  uses `agent_end` for completion/error and final assistant-text question
+  fallback.
 - Both hosts dispatch notifications through `notify-send`.
 - Tracks the latest turn outcome per workspace directory.
 - Re-sends unhandled `question` (input needed) notifications on a fixed interval until the user

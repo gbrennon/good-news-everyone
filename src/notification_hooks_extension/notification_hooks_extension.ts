@@ -1,4 +1,9 @@
-import type { HookApi, HookEventContext, SettleEvent } from "../contracts";
+import type {
+  HookApi,
+  HookEventContext,
+  SettleEvent,
+  ToolCallEvent,
+} from "../contracts";
 import { NotificationHookService } from "../notification_hook_service";
 import { NotificationTaglineSelector } from "../notification_taglines";
 import { ReminderCoordinator } from "../reminder_coordinator";
@@ -6,13 +11,11 @@ import { SystemScheduler } from "../system_scheduler";
 import type { AgentLifecycle } from "./agent_lifecycle";
 
 /**
- * Register the native TypeScript notification hook on the Pi HookApi.
+ * Register the native TypeScript notification hook on the Pi and OMP APIs.
  *
- * Binds lifecycle desktop notifications dispatched through notify-send to the
- * Pi extension runtime. The lifecycle selects which event marks the terminal
- * run: pi settles on agent_settled, while omp treats agent_end as terminal
- * because it does not emit agent_settled, agent_before_settle, or
- * ui_prompt_start.
+ * Binds lifecycle desktop notifications dispatched through notify-send. Pi
+ * signals waiting input with ui_prompt_start and settles on agent_settled;
+ * OMP signals its built-in ask tool with tool_call and settles on agent_end.
  */
 export class NotificationHooksExtension {
   private readonly notificationService: NotificationHookService;
@@ -48,6 +51,9 @@ export class NotificationHooksExtension {
   }
 
   private registerTerminalEnd(api: HookApi): void {
+    api.on("tool_call", (event: ToolCallEvent, ctx: HookEventContext) => {
+      return this.notificationService.handleToolCall(api, event, ctx);
+    });
     api.on("agent_end", (event: SettleEvent, ctx: HookEventContext) => {
       return this.notificationService.handleTerminalEnd(api, event, ctx);
     });

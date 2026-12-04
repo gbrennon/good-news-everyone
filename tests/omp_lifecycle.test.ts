@@ -21,7 +21,7 @@ class FakeHookApi implements HookApi {
   public readonly registeredEvents: string[] = [];
   public readonly lifecycleHandlers: Record<
     string,
-    (event: SettleEvent, ctx: HookEventContext) => Promise<void> | void
+    (event: unknown, ctx: HookEventContext) => Promise<void> | void
   > = {};
 
   public on(event: string, handler: unknown): void {
@@ -64,14 +64,37 @@ function buildOmp(): { api: FakeHookApi; ctx: HookEventContext } {
   return { api, ctx: { cwd: "/work/repo" } };
 }
 
-test("omp lifecycle registers agent_end and not agent_settled", () => {
+test("omp lifecycle registers agent_end and tool_call, not agent_settled", () => {
   const { api } = buildOmp();
 
   expect(api.registeredEvents).toContain("agent_end");
+  expect(api.registeredEvents).toContain("tool_call");
   expect(api.registeredEvents).toContain("agent_start");
   expect(api.registeredEvents).toContain("session_shutdown");
   expect(api.registeredEvents).not.toContain("agent_settled");
   expect(api.registeredEvents).not.toContain("ui_prompt_start");
+});
+
+test("omp notifies a question when the built-in ask tool is called", async () => {
+  const { api, ctx } = buildOmp();
+
+  await api.lifecycleHandlers.tool_call!({ toolName: "ask", input: {} }, ctx);
+
+  expect(api.lastNotification()).toEqual([
+    "What-mas?",
+    "What do you need from the crew?\nagent=omp session=s window=1:omp\n",
+  ]);
+});
+
+test("omp does not notify for non-ask tool calls", async () => {
+  const { api, ctx } = buildOmp();
+
+  await api.lifecycleHandlers.tool_call!(
+    { toolName: "bash", input: { command: "echo hi" } },
+    ctx,
+  );
+
+  expect(api.lastNotification()).toBeUndefined();
 });
 
 test("published omp entrypoint registers the omp lifecycle", () => {
