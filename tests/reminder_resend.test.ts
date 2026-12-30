@@ -145,7 +145,7 @@ test("re-sends an unanswered agent question after the interval", async () => {
   expect(api.lastNotificationKind()).toBe("question");
   expect(resentMessage).toBe(initialMessage);
   expect(resentMessage).toBe(
-    "What do you need from the crew?\nagent=pi session=s window=1:pi\n",
+    "What do you need from the crew?\n\"Which option should I use?\"\nagent=pi session=s window=1:pi\n",
   );
 });
 
