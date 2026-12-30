@@ -69,6 +69,7 @@ test("omp lifecycle registers agent_end and tool_call, not agent_settled", () =>
 
   expect(api.registeredEvents).toContain("agent_end");
   expect(api.registeredEvents).toContain("tool_call");
+  expect(api.registeredEvents).toContain("plan_review_requested");
   expect(api.registeredEvents).toContain("agent_start");
   expect(api.registeredEvents).toContain("session_shutdown");
   expect(api.registeredEvents).not.toContain("agent_settled");
@@ -95,6 +96,24 @@ test("omp does not notify for non-ask tool calls", async () => {
   );
 
   expect(api.lastNotification()).toBeUndefined();
+});
+
+test("omp notifies a quoted plan question when review is presented", async () => {
+  const { api, ctx } = buildOmp();
+
+  await api.lifecycleHandlers.plan_review_requested!({
+    type: "plan_review_requested",
+    reviewId: "review-1",
+    sessionId: "session-1",
+    title: "Which notification behavior should I use?",
+    planFilePath: "/work/repo/plan.md",
+    planContent: "# Plan",
+  }, ctx);
+
+  expect(api.lastNotification()).toEqual([
+    "What-mas?",
+    "What do you need from the crew?\n\"Which notification behavior should I use?\"\nagent=omp session=s window=1:omp\n",
+  ]);
 });
 
 test("published omp entrypoint registers the omp lifecycle", () => {
@@ -136,7 +155,7 @@ test("omp notifies the real question text from agent_end", async () => {
 
   expect(api.lastNotification()).toEqual([
     "What-mas?",
-    "What do you need from the crew?\nagent=omp session=s window=1:omp\n",
+    "What do you need from the crew?\n\"Which option should I use?\"\nagent=omp session=s window=1:omp\n",
   ]);
 });
 
