@@ -7,6 +7,7 @@ export type {
   HookExecOptions,
   HookExecutionResult,
   NotificationEvent,
+  PlanReviewRequestedEvent,
   ScheduledTask,
   Scheduler,
   SettleContentBlock,
