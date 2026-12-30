@@ -54,6 +54,12 @@ export class NotificationHooksExtension {
     api.on("tool_call", (event: ToolCallEvent, ctx: HookEventContext) => {
       return this.notificationService.handleToolCall(api, event, ctx);
     });
+    api.on(
+      "plan_review_requested",
+      (event, ctx) => {
+        return this.notificationService.handlePlanReviewRequested(api, event, ctx);
+      },
+    );
     api.on("agent_end", (event: SettleEvent, ctx: HookEventContext) => {
       return this.notificationService.handleTerminalEnd(api, event, ctx);
     });
