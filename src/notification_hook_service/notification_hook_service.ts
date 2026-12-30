@@ -3,6 +3,7 @@ import type {
   HookApi,
   HookEventContext,
   NotificationEvent,
+  PlanReviewRequestedEvent,
   SettleEvent,
   SettleMessage,
   ToolCallEvent,
@@ -100,12 +101,29 @@ export class NotificationHookService {
   public async handlePromptStart(
     api: HookApi,
     ctx: HookEventContext,
+    question?: string,
   ): Promise<void> {
     if (this.questionNotificationByWorkspace[ctx.cwd]) {
       return;
     }
     this.questionNotificationByWorkspace[ctx.cwd] = true;
-    await this.sendNotification(api, "question", ctx.cwd, "input needed");
+    await this.sendNotification(
+      api,
+      "question",
+      ctx.cwd,
+      question ?? "input needed",
+    );
+  }
+
+  /**
+   * Notify the user when OMP presents a plan review for user input.
+   */
+  public async handlePlanReviewRequested(
+    api: HookApi,
+    event: PlanReviewRequestedEvent,
+    ctx: HookEventContext,
+  ): Promise<void> {
+    await this.handlePromptStart(api, ctx, event.title);
   }
 
   /**
@@ -433,7 +451,14 @@ export class NotificationHookService {
       `agent=${this.agentName}`,
       context,
     ].filter((part): part is string => part !== undefined).join(" ");
-    const notificationMessage = `${tagline.body}\n${metadata}\n`;
+    const question = event === "question" && message !== "input needed"
+      ? this.quoteQuestion(message)
+      : undefined;
+    const notificationMessage = [
+      tagline.body,
+      question,
+      metadata,
+    ].filter((part): part is string => part !== undefined).join("\n") + "\n";
 
     try {
       const notificationArgs = event === "error"
@@ -443,6 +468,12 @@ export class NotificationHookService {
     } catch {
       return;
     }
+  }
+
+  private quoteQuestion(question: string): string {
+    const normalized = question.replace(/\s+/g, " ").trim();
+    const escaped = normalized.replaceAll("\\", "\\\\").replaceAll("\"", "\\\"");
+    return `"${escaped}"`;
   }
 
   private async readTmuxContext(
