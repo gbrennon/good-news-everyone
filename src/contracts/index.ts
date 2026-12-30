@@ -6,6 +6,7 @@ export type { HookEventContext } from "./hook_event_context";
 export type { HookExecOptions } from "./hook_exec_options";
 export type { HookExecutionResult } from "./hook_execution_result";
 export type { NotificationEvent } from "./notification_event";
+export type { PlanReviewRequestedEvent } from "./plan_review_requested_event";
 export type { ScheduledTask } from "./scheduled_task";
 export type { Scheduler } from "./scheduler";
 export type { SettleContentBlock } from "./settle_content_block";
