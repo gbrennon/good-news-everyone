@@ -8,13 +8,12 @@ This document describes lifecycle compatibility and the main notification compon
   latter emits the `question` notification when Pi opens its interactive input
   prompt; after the user answers, settlement emits the completion or error
   notification.
-- OMP treats `agent_end` as terminal and emits neither `agent_settled`,
-  `agent_before_settle`, nor `ui_prompt_start`. A question-like final assistant
-  message therefore produces a `question` notification from `agent_end`; a
-  subsequent answer is another agent turn and another `agent_end`.
-- OMP plan-mode UI is host-owned rather than a separate notification lifecycle
-  event. The extension only reacts to the lifecycle events above, so plan
-  presentation itself should not be treated as a dedicated notification trigger.
+- OMP emits `question` when its built-in `ask` tool is invoked through
+  `tool_call`. It uses `agent_end` for completion or error, with a final
+  assistant question-like message as a fallback when no `ask` call occurred.
+- OMP does not expose Pi's `ui_prompt_start`, and Pi does not assume OMP's
+  built-in `ask` tool. The package keeps each host's documented waiting
+  boundary separate.
 - The package manifest selects the Pi and OMP entrypoints independently.
 - The manual installer bakes `PI_HOOK_AGENT` into each generated bundle.
 

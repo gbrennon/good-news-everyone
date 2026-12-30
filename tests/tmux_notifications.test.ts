@@ -274,7 +274,7 @@ test("classifies an agent-end question without punctuation as input needed", asy
     command: "notify-send",
     args: [
       "What-mas?",
-      "What do you need from the crew?\nagent=omp session=pi-hooks window=1:pi\n",
+      "What do you need from the crew?\n\"What would you like me to change or investigate in this repository\"\nagent=omp session=pi-hooks window=1:pi\n",
     ],
     cwd: "/work/repo",
   });
@@ -304,7 +304,7 @@ test("classifies an agent-end assistant question as input needed", async () => {
     command: "notify-send",
     args: [
       "What-mas?",
-      "What do you need from the crew?\nagent=omp session=pi-hooks window=1:pi\n",
+      "What do you need from the crew?\n\"Which option should I use?\"\nagent=omp session=pi-hooks window=1:pi\n",
     ],
     cwd: "/work/repo",
   });
@@ -337,7 +337,7 @@ test("classifies a settled assistant question as input needed", async () => {
     command: "notify-send",
     args: [
       "What-mas?",
-      "What do you need from the crew?\nagent=pi session=pi-hooks window=1:pi\n",
+      "What do you need from the crew?\n\"Which option should I use?\"\nagent=pi session=pi-hooks window=1:pi\n",
     ],
     cwd: "/work/repo",
   });
