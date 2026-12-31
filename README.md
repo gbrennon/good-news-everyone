@@ -21,19 +21,19 @@ See [`docs/notifications.md`](docs/notifications.md) for taglines and reminder b
 
 #### Question notification
 
-![Question notification](docs/assets/notification-question.png)
+![Question notification](docs/assets/notifications/question-notification.png)
 
 Shown when the agent needs input before it can continue.
 
 #### Completion notification
 
-![Completion notification](docs/assets/notification-complete.png)
+![Completion notification](docs/assets/notifications/complete-notification.png)
 
 Shown when the agent completes its work successfully.
 
 #### Error notification
 
-![Error notification](docs/assets/notification-error.png)
+![Error notification](docs/assets/notifications/error-notification.png)
 
 Shown when the agent fails or is aborted.
 
